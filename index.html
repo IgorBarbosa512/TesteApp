@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="pt-PT">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Leitor de Código de Barras - OGL</title>
+    <script src="https://unpkg.com/html5-qrcode"></script>
+    <style>
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        }
+        body {
+            background-color: #121214;
+            color: #ffffff;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: space-between;
+            min-height: 100vh;
+            padding: 20px;
+            gap: 14px;
+        }
+        header {
+            text-align: center;
+            width: 100%;
+        }
+        header h1 {
+            font-size: 1.3rem;
+            color: #ff9800;
+        }
+        header p {
+            font-size: 0.85rem;
+            color: #9e9e9e;
+            margin-top: 5px;
+        }
+        #scanner-container {
+            width: 100%;
+            max-width: 450px;
+            aspect-ratio: 4/3;
+            background-color: #1a1a1e;
+            border-radius: 16px;
+            overflow: hidden;
+            position: relative;
+            border: 2px solid #2e2e34;
+        }
+        #reader {
+            width: 100% !important;
+            height: 100% !important;
+            border: none !important;
+        }
+        #status-box {
+            width: 100%;
+            max-width: 450px;
+            background-color: #1e1e24;
+            padding: 16px;
+            border-radius: 12px;
+            text-align: center;
+            border: 1px solid #333;
+        }
+        .actions {
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            margin-top: 12px;
+        }
+        button, a.btn {
+            display: block;
+            width: 100%;
+            padding: 12px;
+            border-radius: 10px;
+            border: none;
+            font-weight: 600;
+            font-size: 0.95rem;
+            text-decoration: none;
+            text-align: center;
+            cursor: pointer;
+        }
+        .btn-primary {
+            background-color: #ff9800;
+            color: #121214;
+        }
+        .btn-secondary {
+            background-color: #2b2b33;
+            color: #ffffff;
+        }
+        .hidden {
+            display: none;
+        }
+        footer {
+            font-size: 0.75rem;
+            color: #666;
+            text-align: center;
+        }
+    </style>
+</head>
+<body>
+
+    <header>
+        <h1>Leitor OGL Informática</h1>
+        <p>Aponte a câmara para o código de barras do produto</p>
+    </header>
+
+    <div id="scanner-container">
+        <div id="reader"></div>
+    </div>
+
+    <div id="status-box">
+        <div id="status-message">A aguardar leitura...</div>
+        <div id="fallback-actions" class="actions hidden">
+            <a id="tag-link" class="btn btn-secondary" href="#">Abrir busca por tag no site</a>
+            <button id="copy-btn" class="btn btn-secondary" type="button">Copiar código</button>
+            <button id="retry-btn" class="btn btn-primary" type="button">Ler outro produto</button>
+        </div>
+    </div>
+
+    <footer>
+        Leitor de Produtos • e-bicho & OGL
+    </footer>
+
+    <script>
+        // Preencha aqui apenas os URLs públicos CONFIRMADOS da página do produto na OGL.
+        // Exemplo de chave: "7908685692981": "https://oglinfor.com.br/CAMINHO_EXATO_DO_PRODUTO"
+        const MAPA_PRODUTOS = {
+            "7908685692981": ""
+        };
+
+        let isHandlingScan = false;
+        let lastCode = "";
+
+        const statusEl = document.getElementById("status-message");
+        const fallbackEl = document.getElementById("fallback-actions");
+        const tagLinkEl = document.getElementById("tag-link");
+        const copyBtn = document.getElementById("copy-btn");
+        const retryBtn = document.getElementById("retry-btn");
+
+        const html5QrcodeScanner = new Html5QrcodeScanner(
+            "reader",
+            {
+                fps: 15,
+                qrbox: { width: 260, height: 130 },
+                rememberLastUsedCamera: true,
+                supportedScanTypes: [Html5QrcodeScanType.SCAN_TYPE_CAMERA]
+            },
+            false
+        );
+
+        function onScanSuccess(decodedText) {
+            if (isHandlingScan) return;
+            isHandlingScan = true;
+
+            const code = decodedText.trim();
+            lastCode = code;
+
+            html5QrcodeScanner.clear().catch(() => {});
+
+            const directUrl = MAPA_PRODUTOS[code];
+            if (directUrl && directUrl.startsWith("http")) {
+                statusEl.textContent = `Código ${code} encontrado. A abrir produto...`;
+                window.location.href = directUrl;
+                return;
+            }
+
+            statusEl.textContent = `Código lido: ${code} (sem URL directa configurada no mapa)`;
+            tagLinkEl.href = `https://oglinfor.com.br/?q=tag&n=${encodeURIComponent(code)}`;
+            fallbackEl.classList.remove("hidden");
+        }
+
+        function onScanFailure() {}
+
+        copyBtn.addEventListener("click", async () => {
+            if (!lastCode) return;
+            try {
+                await navigator.clipboard.writeText(lastCode);
+                copyBtn.textContent = "Código copiado";
+            } catch {
+                copyBtn.textContent = lastCode;
+            }
+        });
+
+        retryBtn.addEventListener("click", () => {
+            window.location.reload();
+        });
+
+        html5QrcodeScanner.render(onScanSuccess, onScanFailure);
+    </script>
+</body>
+</html>
