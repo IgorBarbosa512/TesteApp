@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Leitor Teste</title>
+<style>
+  :root{
+    --fundo:#14181f;
+    --papel:#1d232d;
+    --texto:#eef1f5;
+    --suave:#9aa6b6;
+    --destaque:#ffb020;
+    --erro:#ff7a7a;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;min-height:100%;background:var(--fundo);color:var(--texto);
+    font-family:"Trebuchet MS","Segoe UI",Roboto,sans-serif}
+  .tela{display:none;min-height:100vh;padding:24px;flex-direction:column;
+    align-items:center;justify-content:center;text-align:center;gap:20px}
+  .tela.ativa{display:flex}
+
+  /* splash */
+  #splash h1{font-size:2.6rem;margin:0;letter-spacing:.02em;font-weight:700}
+  #splash .barra{width:56px;height:6px;border-radius:3px;background:var(--destaque)}
+
+  /* home */
+  #botao-ler{width:min(86vw,340px);aspect-ratio:1;border-radius:50%;border:0;
+    background:var(--destaque);color:#1a1200;font-size:1.7rem;font-weight:700;
+    line-height:1.25;padding:32px;box-shadow:0 0 0 14px rgba(255,176,32,.16);cursor:pointer}
+  #botao-ler:active{transform:scale(.97)}
+  .rodape{color:var(--suave);font-size:.9rem;max-width:34ch}
+
+  /* scanner */
+  #scanner{padding:0;justify-content:flex-start;gap:0;background:#000}
+  .camera{position:relative;width:100%;height:62vh;min-height:240px;overflow:hidden;background:#0c1016}
+  video{width:100%;height:100%;object-fit:cover;display:block}
+  .mira{position:absolute;left:8%;right:8%;top:28%;bottom:28%;
+    border:3px solid var(--destaque);border-radius:14px;
+    box-shadow:0 0 0 100vmax rgba(0,0,0,.45);pointer-events:none}
+  .mira::after{content:"";position:absolute;left:6%;right:6%;top:50%;height:2px;background:var(--destaque)}
+  .painel{width:100%;padding:18px;display:flex;flex-direction:column;gap:12px;background:var(--fundo)}
+  #aviso{color:var(--suave);font-size:.95rem;min-height:1.2em;margin:0}
+  .linha{display:flex;gap:8px;flex-wrap:wrap}
+  input{flex:1;min-width:180px;padding:14px;border-radius:10px;border:1px solid #384152;
+    background:var(--papel);color:var(--texto);font-size:1rem}
+  button{cursor:pointer}
+  button.sec{padding:14px 18px;border-radius:10px;border:1px solid #384152;
+    background:var(--papel);color:var(--texto);font-size:1rem}
+  button.chip{padding:8px 12px;border-radius:999px;border:1px solid #384152;
+    background:var(--papel);color:var(--suave);font-size:.85rem}
+  button.pri{padding:15px;border-radius:10px;border:0;background:var(--destaque);
+    color:#1a1200;font-size:1.05rem;font-weight:700;width:100%}
+
+  /* resultado */
+  #resultado{justify-content:flex-start;align-items:stretch;text-align:left;padding-top:28px}
+  .cartao{background:var(--papel);border-radius:16px;overflow:hidden}
+  .cartao img{width:100%;max-height:300px;object-fit:contain;background:#fff;display:block}
+  .cartao .corpo{padding:18px;display:flex;flex-direction:column;gap:10px}
+  .cartao h2{margin:0;font-size:1.25rem;line-height:1.3}
+  .preco{font-size:1.9rem;font-weight:700;color:var(--destaque)}
+  .desc{color:var(--suave);line-height:1.5;white-space:pre-line}
+  .codigo{color:var(--suave);font-size:.9rem}
+  .erro{color:var(--erro)}
+</style>
+</head>
+<body>
+
+<section id="splash" class="tela ativa">
+  <h1>leitor teste</h1>
+  <div class="barra"></div>
+</section>
+
+<section id="home" class="tela">
+  <button id="botao-ler" type="button">Toque para<br>ler produto</button>
+  <p class="rodape">Abra em HTTPS ou localhost para liberar a câmera. Aponte para o código de barras da caixa.</p>
+</section>
+
+<section id="scanner" class="tela">
+  <div class="camera">
+    <video id="video" playsinline muted autoplay></video>
+    <div class="mira"></div>
+  </div>
+  <div class="painel">
+    <p id="aviso">Aponte para o código de barras.</p>
+    <div class="linha">
+      <input id="manual" inputmode="numeric" autocomplete="off" placeholder="Digite o código para testar">
+      <button class="sec" id="botao-manual" type="button">Buscar</button>
+    </div>
+    <div class="linha" id="atalhos-teste">
+      <button class="chip" type="button" data-code="7891234567890">Teste 789...890</button>
+      <button class="chip" type="button" data-code="0000000000000">Teste vazio</button>
+    </div>
+    <button class="sec" id="botao-voltar" type="button">Cancelar</button>
+  </div>
+</section>
+
+<section id="resultado" class="tela">
+  <div id="res"></div>
+  <button class="pri" id="botao-outro" type="button">Ler outro produto</button>
+  <button class="sec" id="botao-site" type="button">Abrir busca no site</button>
+</section>
+
+<script>
+/* ===== AJUSTE AQUI ===== */
+const BUSCA_URL = "https://oglinfor.com.br/?busca=";
+const LINK_PRODUTO = 'a[href*="n="]';
+const FORMATOS_CODIGO = ["ean_13", "ean_8", "upc_a", "upc_e", "code_128", "code_39", "itf"];
+/* ======================= */
+
+const $ = id => document.getElementById(id);
+let stream = null, lendo = false, timerLeitura = null, ultimaBusca = "";
+
+function ir(id){
+  document.querySelectorAll(".tela").forEach(t => t.classList.remove("ativa"));
+  $(id).classList.add("ativa");
+}
+
+setTimeout(() => ir("home"), 1200);
+
+$("botao-ler").onclick = abrirCamera;
+$("botao-voltar").onclick = () => { parar(); ir("home"); };
+$("botao-outro").onclick = abrirCamera;
+$("botao-site").onclick = () => {
+  const url = ultimaBusca || BUSCA_URL;
+  window.open(url, "_blank", "noopener,noreferrer");
+};
+
+function buscarManual(){
+  const c = $("manual").value.trim();
+  if (c) achou(c);
+}
+$("botao-manual").onclick = buscarManual;
+$("manual").addEventListener("keydown", e => {
+  if (e.key === "Enter") buscarManual();
+});
+
+document.querySelectorAll("#atalhos-teste .chip").forEach(btn => {
+  btn.onclick = () => {
+    $("manual").value = btn.dataset.code;
+    achou(btn.dataset.code);
+  };
+});
+
+async function criarDetector(){
+  if (!("BarcodeDetector" in window)) return null;
+  try{
+    if (typeof BarcodeDetector.getSupportedFormats === "function"){
+      const suportados = await BarcodeDetector.getSupportedFormats();
+      const formats = FORMATOS_CODIGO.filter(f => suportados.includes(f));
+      return new BarcodeDetector(formats.length ? { formats } : undefined);
+    }
+    return new BarcodeDetector({ formats: FORMATOS_CODIGO });
+  }catch(_){
+    return null;
+  }
+}
+
+async function abrirCamera(){
+  parar();
+  ir("scanner");
+
+  if (!window.isSecureContext){
+    $("aviso").textContent = "Este endereço não é seguro (use HTTPS ou localhost para a câmera). Digite o código abaixo.";
+    return;
+  }
+
+  if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== "function"){
+    $("aviso").textContent = "Câmera indisponível neste navegador. Digite o código abaixo.";
+    return;
+  }
+
+  $("aviso").textContent = "Solicitando permissão da câmera…";
+
+  try{
+    stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: { ideal: "environment" } },
+      audio: false
+    });
+
+    const video = $("video");
+    video.srcObject = stream;
+    await video.play();
+
+    const detector = await criarDetector();
+    if (!detector){
+      $("aviso").textContent = "Câmera ativa, mas este navegador não tem BarcodeDetector nativo. Digite o código abaixo.";
+      return;
+    }
+
+    $("aviso").textContent = "Aponte para o código de barras.";
+    lendo = true;
+
+    const ciclo = async () => {
+      if (!lendo) return;
+      try{
+        if (video.readyState >= 2){
+          const resultados = await detector.detect(video);
+          if (resultados && resultados.length && resultados[0].rawValue){
+            achou(String(resultados[0].rawValue).trim());
+            return;
+          }
+        }
+      }catch(_){}
+      timerLeitura = setTimeout(ciclo, 160);
+    };
+    ciclo();
+  }catch(err){
+    const mapaErro = {
+      NotAllowedError: "Permissão de câmera negada. Libere no cadeado da barra de endereço.",
+      PermissionDeniedError: "Permissão de câmera negada. Libere no cadeado da barra de endereço.",
+      NotFoundError: "Nenhuma câmera foi encontrada neste dispositivo.",
+      NotReadableError: "A câmera está em uso por outro aplicativo."
+    };
+    $("aviso").textContent = mapaErro[err.name] || ("Não consegui abrir a câmera: " + err.message);
+  }
+}
+
+function parar(){
+  lendo = false;
+  if (timerLeitura){ clearTimeout(timerLeitura); timerLeitura = null; }
+  if (stream){
+    stream.getTracks().forEach(t => t.stop());
+    stream = null;
+  }
+  const video = $("video");
+  if (video.srcObject) video.srcObject = null;
+}
+
+window.addEventListener("pagehide", parar);
+
+function el(tag, classe, texto){
+  const e = document.createElement(tag);
+  if (classe) e.className = classe;
+  if (texto !== undefined) e.textContent = texto;
+  return e;
+}
+
+async function pegarPagina(url){
+  const r = await fetch(url, { credentials: "omit" });
+  if (!r.ok) throw new Error("HTTP " + r.status);
+  const html = await r.text();
+  return new DOMParser().parseFromString(html, "text/html");
+}
+
+function meta(doc, nome){
+  const m = doc.querySelector(`meta[property="${nome}"], meta[name="${nome}"]`);
+  return m ? (m.getAttribute("content") || "") : "";
+}
+
+async function achou(codigo){
+  parar();
+  if (navigator.vibrate) navigator.vibrate(150);
+  ir("resultado");
+
+  const res = $("res");
+  res.replaceChildren(
+    el("p", "codigo", "Código lido: " + codigo),
+    el("p", "", "Buscando no site…")
+  );
+
+  ultimaBusca = BUSCA_URL + encodeURIComponent(codigo);
+
+  try{
+    const busca = await pegarPagina(ultimaBusca);
+    let doc = busca;
+    let urlProduto = ultimaBusca;
+
+    const link = busca.querySelector(LINK_PRODUTO);
+    if (link && link.getAttribute("href")){
+      urlProduto = new URL(link.getAttribute("href"), ultimaBusca).href;
+      doc = await pegarPagina(urlProduto);
+    }
+
+    const titulo = (meta(doc, "og:title") || (doc.querySelector("h1") || {}).textContent || "").trim();
+    let imagem = meta(doc, "og:image");
+    if (!imagem){
+      const img = doc.querySelector("article img, .produto img, img");
+      if (img) imagem = img.getAttribute("src") || "";
+    }
+    if (imagem) imagem = new URL(imagem, urlProduto).href;
+
+    const descricao = (meta(doc, "og:description") || meta(doc, "description") || "").trim();
+    const textoPagina = doc.body ? doc.body.textContent : doc.documentElement.textContent || "";
+    const matchPreco = textoPagina.match(/R\$\s?[\d.]+,\d{2}/);
+
+    if (!titulo){
+      res.replaceChildren(
+        el("p", "codigo", "Código lido: " + codigo),
+        el("p", "erro", "Não encontrei um produto com esse código na resposta do site.")
+      );
+      return;
+    }
+
+    const cartao = el("div", "cartao");
+    if (imagem){
+      const img = el("img");
+      img.src = imagem;
+      img.alt = titulo;
+      img.onerror = () => img.remove();
+      cartao.appendChild(img);
+    }
+    const corpo = el("div", "corpo");
+    corpo.appendChild(el("h2", "", titulo));
+    if (matchPreco) corpo.appendChild(el("div", "preco", matchPreco[0]));
+    if (descricao) corpo.appendChild(el("div", "desc", descricao));
+    corpo.appendChild(el("div", "codigo", "Código lido: " + codigo));
+    cartao.appendChild(corpo);
+    res.replaceChildren(cartao);
+  }catch(err){
+    res.replaceChildren(
+      el("p", "codigo", "Código lido: " + codigo),
+      el("p", "erro", "Não consegui ler os dados via fetch (" + err.message + "). Se o site bloquear CORS, use 'Abrir busca no site'.")
+    );
+  }
+}
+</script>
+</body>
+</html>
