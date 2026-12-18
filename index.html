@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+<html lang="pt-PT">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Leitor OGL Informática</title>
+    <script src="https://unpkg.com/html5-qrcode"></script>
+    <style>
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        }
+        body {
+            background: #121214;
+            color: #fff;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            min-height: 100vh;
+            padding: 18px;
+            gap: 12px;
+        }
+        header {
+            text-align: center;
+            width: 100%;
+            max-width: 460px;
+        }
+        header h1 {
+            font-size: 1.25rem;
+            color: #ff9800;
+        }
+        header p {
+            font-size: 0.85rem;
+            color: #9e9e9e;
+            margin-top: 4px;
+        }
+        #scanner-container {
+            width: 100%;
+            max-width: 460px;
+            aspect-ratio: 4/3;
+            background: #1a1a1e;
+            border-radius: 14px;
+            overflow: hidden;
+            border: 2px solid #2e2e34;
+        }
+        #reader {
+            width: 100% !important;
+            height: 100% !important;
+            border: none !important;
+        }
+        .box {
+            width: 100%;
+            max-width: 460px;
+            background: #1e1e24;
+            padding: 14px;
+            border-radius: 12px;
+            border: 1px solid #333;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+        label {
+            font-size: 0.8rem;
+            color: #c7c7d1;
+            display: block;
+            margin-bottom: 4px;
+        }
+        input, textarea {
+            width: 100%;
+            padding: 10px 12px;
+            border-radius: 8px;
+            border: 1px solid #444;
+            background: #121214;
+            color: #fff;
+            font-size: 0.95rem;
+        }
+        button {
+            width: 100%;
+            padding: 11px;
+            border-radius: 10px;
+            border: none;
+            font-weight: 600;
+            font-size: 0.95rem;
+            cursor: pointer;
+        }
+        .btn-primary {
+            background: #ff9800;
+            color: #121214;
+        }
+        .btn-secondary {
+            background: #2b2b33;
+            color: #fff;
+        }
+        .row {
+            display: flex;
+            gap: 8px;
+        }
+        .hidden {
+            display: none;
+        }
+        .hint {
+            font-size: 0.8rem;
+            color: #b0b0b8;
+            line-height: 1.35;
+        }
+        .status-err {
+            color: #ff6b6b;
+            font-weight: 600;
+        }
+        .status-ok {
+            color: #69db7c;
+            font-weight: 600;
+        }
+    </style>
+</head>
+<body>
+    <header>
+        <h1>Leitor OGL Informática</h1>
+        <p>Aponte para o código EAN-13 ou digite manualmente</p>
+    </header>
+
+    <div id="scanner-container">
+        <div id="reader"></div>
+    </div>
+
+    <div class="box">
+        <div id="status">A aguardar leitura (2 confirmações EAN-13)...</div>
+
+        <div>
+            <label for="code-input">Código de barras (13 dígitos)</label>
+            <div class="row">
+                <input id="code-input" type="text" inputmode="numeric" maxlength="14" placeholder="Ex.: 7908685692981">
+                <button id="go-btn" class="btn-primary" type="button" style="max-width: 110px;">Abrir</button>
+            </div>
+        </div>
+
+        <div id="bind-area" class="hidden">
+            <label for="url-input">URL completa da página do produto (https://...)</label>
+            <p class="hint">Cole apenas o endereço da página do produto (não cole o código de barras aqui).</p>
+            <input id="url-input" type="url" placeholder="https://oglinfor.com.br/..." style="margin-top: 6px;">
+            <div class="row" style="margin-top: 8px;">
+                <button id="save-bind-btn" class="btn-primary" type="button">Salvar e abrir</button>
+                <button id="retry-btn" class="btn-secondary" type="button">Ler outro</button>
+            </div>
+        </div>
+
+        <div class="row">
+            <button id="copy-btn" class="btn-secondary" type="button">Copiar código</button>
+            <button id="export-btn" class="btn-secondary" type="button">Exportar JSON</button>
+        </div>
+        <textarea id="json-out" class="hidden" rows="5" readonly></textarea>
+    </div>
+
+    <script>
+        const STORAGE_KEY = "ogl_mapa_produtos_v1";
+        let MAPA = {
+            "7908685692981": ""
+        };
+
+        try {
+            const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
+            if (saved && typeof saved === "object") {
+                MAPA = { ...MAPA, ...saved };
+            }
+        } catch {}
+
+        fetch("./produtos.json", { cache: "no-store" })
+            .then(r => (r.ok ? r.json() : null))
+            .then(data => {
+                if (data && typeof data === "object") {
+                    MAPA = { ...data, ...MAPA };
+                }
+            })
+            .catch(() => {});
+
+        function isValidEan13(code) {
+            if (!/^\d{13}$/.test(code)) return false;
+            const d = code.split("").map(Number);
+            const check = d.pop();
+            let sum = 0;
+            for (let i = 0; i < d.length; i++) {
+                sum += d[i] * (i % 2 === 0 ? 1 : 3);
+            }
+            return ((10 - (sum % 10)) % 10) === check;
+        }
+
+        function isValidHttpUrl(value) {
+            try {
+                const u = new URL(String(value || "").trim());
+                return u.protocol === "https:" || u.protocol === "http:";
+            } catch {
+                return false;
+            }
+        }
+
+        const statusEl = document.getElementById("status");
+        const codeInput = document.getElementById("code-input");
+        const urlInput = document.getElementById("url-input");
+        const bindArea = document.getElementById("bind-area");
+        const scannerContainer = document.getElementById("scanner-container");
+        const jsonOut = document.getElementById("json-out");
+
+        let locked = false;
+        let candidateCode = "";
+        let candidateHits = 0;
+        let scanner = null;
+
+        function setStatus(text, type = "") {
+            statusEl.textContent = text;
+            statusEl.className = type;
+        }
+
+        function persistMap() {
+            try {
+                localStorage.setItem(STORAGE_KEY, JSON.stringify(MAPA));
+            } catch {}
+        }
+
+        function handleCode(rawCode, fromScan = false) {
+            const code = String(rawCode || "").replace(/\D/g, "");
+            if (!code) {
+                setStatus("Informe um código de barras válido.", "status-err");
+                return;
+            }
+
+            if (fromScan && !isValidEan13(code)) {
+                return;
+            }
+
+            locked = true;
+            candidateCode = "";
+            candidateHits = 0;
+            codeInput.value = code;
+
+            if (scanner) {
+                scanner.clear().catch(() => {});
+                scannerContainer.classList.add("hidden");
+            }
+
+            const url = String(MAPA[code] || "").trim();
+            if (isValidHttpUrl(url)) {
+                setStatus(`Código ${code} encontrado. A abrir produto...`, "status-ok");
+                window.location.href = url;
+                return;
+            }
+
+            setStatus(`Código ${code} sem URL salva no mapa.`, "status-err");
+            urlInput.value = "";
+            bindArea.classList.remove("hidden");
+        }
+
+        document.getElementById("go-btn").addEventListener("click", () => {
+            handleCode(codeInput.value, false);
+        });
+
+        document.getElementById("save-bind-btn").addEventListener("click", () => {
+            const code = codeInput.value.replace(/\D/g, "");
+            const url = urlInput.value.trim();
+
+            if (!code) {
+                setStatus("Preencha o código de barras antes de salvar.", "status-err");
+                return;
+            }
+            if (!isValidHttpUrl(url)) {
+                setStatus("Cole uma URL completa começando por https:// (não o código de barras).", "status-err");
+                return;
+            }
+
+            MAPA[code] = url;
+            persistMap();
+            setStatus(`Guardado ${code}. A abrir...`, "status-ok");
+            window.location.href = url;
+        });
+
+        document.getElementById("retry-btn").addEventListener("click", () => {
+            locked = false;
+            candidateCode = "";
+            candidateHits = 0;
+            bindArea.classList.add("hidden");
+            scannerContainer.classList.remove("hidden");
+            setStatus("A aguardar leitura (2 confirmações EAN-13)...");
+            startScanner();
+        });
+
+        document.getElementById("copy-btn").addEventListener("click", async () => {
+            const code = codeInput.value.replace(/\D/g, "");
+            if (!code) return;
+            try {
+                await navigator.clipboard.writeText(code);
+                setStatus(`Código copiado: ${code}`, "status-ok");
+            } catch {
+                setStatus(code);
+            }
+        });
+
+        document.getElementById("export-btn").addEventListener("click", () => {
+            jsonOut.value = JSON.stringify(MAPA, null, 2);
+            jsonOut.classList.remove("hidden");
+        });
+
+        function onScanSuccess(decodedText) {
+            if (locked) return;
+            const code = String(decodedText || "").replace(/\D/g, "");
+            if (!isValidEan13(code)) return;
+
+            if (code === candidateCode) {
+                candidateHits += 1;
+            } else {
+                candidateCode = code;
+                candidateHits = 1;
+                setStatus(`A confirmar ${code} (1/2)...`);
+                return;
+            }
+
+            if (candidateHits >= 2) {
+                handleCode(code, true);
+            }
+        }
+
+        function startScanner() {
+            scanner = new Html5QrcodeScanner(
+                "reader",
+                {
+                    fps: 12,
+                    qrbox: { width: 280, height: 120 },
+                    rememberLastUsedCamera: true,
+                    supportedScanTypes: [Html5QrcodeScanType.SCAN_TYPE_CAMERA],
+                    formatsToSupport: [
+                        Html5QrcodeSupportedFormats.EAN_13
+                    ]
+                },
+                false
+            );
+            scanner.render(onScanSuccess, () => {});
+        }
+
+        startScanner();
+    </script>
+</body>
+</html>
